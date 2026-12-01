@@ -12,6 +12,7 @@ code is answering them.
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Status: research prototype](https://img.shields.io/badge/status-research%20prototype-orange)
 
+[Quick start](#-quick-start) ·
 [How it works](#-how-it-works) ·
 [See it work](#-see-it-work) ·
 [Verify a server](#-verify-a-server) ·
@@ -85,6 +86,64 @@ sequenceDiagram
 The TLS private key is generated inside the VM and lives only in its memory,
 so a fresh key appears on every boot and can't be copied out. Full design:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## 🚀 Quick start
+
+### Try it locally: no TEE, a few minutes
+
+Needs Rust, Docker (Compose ≥ 2.23), `jq`, `curl` and `shasum`.
+
+```bash
+git clone https://github.com/facundomedica/attested-vaultwarden
+cd attested-vaultwarden
+deploy/local/e2e.sh
+```
+
+This starts Vaultwarden, Caddy and the sidecar on a **fake** TEE, then runs
+the verifier against four setups:
+
+| Setup | Expected result |
+|---|---|
+| Honest stack | `PASS (INSECURE MOCK, proves nothing)`, exit 2: every check passes, but fake hardware never earns a real PASS |
+| Same, without `--allow-insecure-mock` | FAIL: fake evidence refused |
+| A relay with its own TLS key in front | FAIL on the TLS key line |
+| A policy expecting a different compose | FAIL on the compose hash line |
+
+`KEEP=1 deploy/local/e2e.sh` leaves the stack running at
+`https://localhost:8443`; `deploy/local/down.sh` removes it.
+
+### Deploy on real hardware: Phala Cloud, about an hour
+
+Needs a [Phala Cloud](https://cloud.phala.network) account (billed while
+the VM runs), a domain you control, and a GitHub account to publish the
+sidecar image.
+
+```bash
+# 1. Build and publish the sidecar (after `docker login ghcr.io`); prints the digest.
+#    Then make the package public in GitHub → Packages.
+attest-sidecar/publish.sh ghcr.io/<you>/attest-sidecar
+
+# 2. Render the compose for your domain.
+deploy/dstack/render.sh vault.<your-domain> ghcr.io/<you>/attest-sidecar@sha256:<digest> phala
+
+# 3. Deploy the confidential VM (Phala CLI 1.2.8).
+npm install -g phala@1.2.8 && phala login
+(cd deploy/dstack/.generated && phala deploy -n attested-vaultwarden -c docker-compose.yml \
+  -t tdx.small --kms phala --disk-size 20G --node prod5 --image dstack-0.6.5 \
+  --pre-launch-script pre-launch.sh --no-dev-os --public-logs --no-public-sysinfo --wait)
+
+# 4. Bind your domain, then create the DNS records it prints (A record, not CNAME).
+phala domains add vault.<your-domain> --cvm-id <cvm-id>
+
+# 5. Draft a policy from what is running, then verify.
+demo/live/bootstrap-policy.sh https://vault.<your-domain> my-release
+cargo run --release -p attested-vw-verify -- https://vault.<your-domain> --policy policy/my-release.toml
+```
+
+A drafted policy pins what runs *now*, with OS measurements read from the
+live quote rather than reproduced independently; its header says so. For
+CAA records, reproducing the measurements and tearing down, follow the full
+guide: [docs/PHALA.md](docs/PHALA.md).
 
 ## 🎬 See it work
 

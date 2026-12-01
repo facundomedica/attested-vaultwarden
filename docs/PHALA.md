@@ -101,18 +101,20 @@ cd deploy/dstack/.generated
 phala deploy -n attested-vaultwarden -c docker-compose.yml \
   -t tdx.small --kms phala --disk-size 20G \
   --node prod5 --image dstack-0.6.5 \
-  --no-pre-launch-script --public-logs --no-public-sysinfo --wait
+  --pre-launch-script pre-launch.sh --no-dev-os \
+  --public-logs --no-public-sysinfo --wait
 ```
 
-(The exact command of the second live run, with the private-image variant
-of step 1b: replace `--no-pre-launch-script` by `--pre-launch-script
-pre-launch.sh -e registry.env --no-dev-os`.)
+This is the 2026.11.4 template's command. For the private-image variant of
+step 1b, add `-e registry.env`. Releases before 2026.11.4 were deployed with
+`--no-pre-launch-script` (first run) or with the GHCR-login script only.
 
 * `--image`: pin the dstack OS release, so the OS measurements are the
   ones reproduced for the release (`policy/measure/`). `--node`: keeps the
   same gateway (and CNAME) across redeployments.
 
-* `--no-pre-launch-script`: otherwise Phala injects its default script
+* `--pre-launch-script pre-launch.sh`: our measured script. With neither
+  this nor `--no-pre-launch-script`, Phala injects its default script
   (registry login, image prune, env exports), which runs outside our image
   allowlist and which the verifier refuses by default (`Config` check).
   **From the 2026.11.4 template on, use `--pre-launch-script pre-launch.sh
